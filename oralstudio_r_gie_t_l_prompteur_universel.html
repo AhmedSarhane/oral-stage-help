@@ -1,0 +1,1444 @@
+<!DOCTYPE html>
+<html lang="fr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OralStudio — Régie & Téléprompteur de Soutenance</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- JSZip for client-side .pptx parsing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- Google Fonts: Inter, Plus Jakarta Sans & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        studio: {
+                            bg: '#050811',
+                            surface: '#0B1120',
+                            card: '#11192E',
+                            elevated: '#18233F',
+                            cyan: '#38BDF8',
+                            emerald: '#10B981',
+                            amber: '#F59E0B',
+                            rose: '#F43F5E'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Subtle studio technical grid (Dark & Light modes) */
+        .studio-grid {
+            background-color: #F8FAFC;
+            background-image: 
+                radial-gradient(circle at 85% 5%, rgba(2, 132, 199, 0.08), transparent 40%),
+                radial-gradient(circle at 10% 95%, rgba(16, 185, 129, 0.07), transparent 40%),
+                linear-gradient(rgba(15, 23, 42, 0.04) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(15, 23, 42, 0.04) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+        }
+
+        html.dark .studio-grid {
+            background-color: #050811;
+            background-image: 
+                radial-gradient(circle at 85% 5%, rgba(56, 189, 248, 0.08), transparent 40%),
+                radial-gradient(circle at 10% 95%, rgba(16, 185, 129, 0.06), transparent 40%),
+                linear-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(148, 163, 184, 0.03) 1px, transparent 1px);
+            background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px;
+        }
+
+        .slide-canvas-bg {
+            background-color: #F1F5F9;
+            background-image: 
+                radial-gradient(circle at 80% 15%, rgba(2, 132, 199, 0.08), transparent 45%),
+                radial-gradient(circle at 20% 85%, rgba(217, 119, 6, 0.06), transparent 45%);
+        }
+
+        html.dark .slide-canvas-bg {
+            background-color: #080E1C;
+            background-image: 
+                radial-gradient(circle at 80% 15%, rgba(56, 189, 248, 0.09), transparent 45%),
+                radial-gradient(circle at 20% 85%, rgba(245, 158, 11, 0.06), transparent 45%);
+        }
+
+        /* Custom sleek scrollbars */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #94A3B8; border-radius: 9999px; }
+        html.dark ::-webkit-scrollbar-thumb { background: #1E293B; }
+        ::-webkit-scrollbar-thumb:hover { background: #0284C7; }
+        html.dark ::-webkit-scrollbar-thumb:hover { background: #38BDF8; }
+
+        @keyframes fadeUp {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-slide-in {
+            animation: fadeUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="studio-grid text-slate-900 dark:text-slate-100 font-sans antialiased selection:bg-sky-500 selection:text-white dark:selection:bg-sky-400 dark:selection:text-studio-bg min-h-screen flex flex-col transition-colors duration-200">
+
+    <!-- ===================================================================== -->
+    <!-- TOP STUDIO CONTROL BAR (LOGO + IMPORT + CONFIGURABLE TIMER)           -->
+    <!-- ===================================================================== -->
+    <header class="bg-white/95 dark:bg-studio-surface/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/90 sticky top-0 z-40 px-3 sm:px-6 py-2.5 transition-colors duration-200">
+        <div class="max-w-[1750px] mx-auto flex flex-wrap items-center justify-between gap-3">
+            
+            <!-- Brand & Project Title -->
+            <div class="flex items-center gap-3">
+                <div class="flex items-center gap-2.5 bg-slate-100 dark:bg-studio-card border border-sky-500/30 px-3 py-1.5 rounded-xl shadow-sm">
+                    <svg class="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3">
+                        <polygon points="5 3 19 12 5 21 5 3" fill="currentColor" fill-opacity="0.25"/>
+                    </svg>
+                    <span class="font-display font-extrabold text-sm tracking-wide text-slate-900 dark:text-white">ORAL<span class="text-sky-600 dark:text-sky-400">STUDIO</span></span>
+                </div>
+                <div class="hidden sm:flex items-center gap-2 border-l border-slate-200 dark:border-slate-800 pl-3">
+                    <span id="project-badge" class="font-mono text-xs text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-studio-card px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-800 truncate max-w-[200px] lg:max-w-[280px]">
+                        Aucun fichier importé
+                    </span>
+                </div>
+            </div>
+
+            <!-- Center: Configurable Countdown / Count-up Timer -->
+            <div class="flex items-center gap-2 bg-slate-100 dark:bg-studio-card/95 border border-slate-300 dark:border-slate-700/80 px-3 py-1.5 rounded-2xl shadow-sm dark:shadow-lg">
+                <!-- Mode Switcher (Chrono vs Compte à rebours) -->
+                <button id="btn-timer-mode" onclick="toggleTimerDirection()" class="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-800/90 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-transparent text-[11px] font-mono text-slate-700 dark:text-slate-300 transition" title="Basculer Chrono / Compte à rebours">
+                    <span id="timer-mode-label">CHRONO</span>
+                </button>
+
+                <!-- Main Digital Clock -->
+                <div class="flex items-center gap-2 px-1">
+                    <span id="timer-display" class="font-mono font-bold text-lg sm:text-xl tracking-tight text-sky-600 dark:text-sky-400">00:00</span>
+                    <span class="text-slate-400 dark:text-slate-600 font-mono text-xs">/</span>
+                    <button onclick="openTimerModal()" id="timer-target-display" class="font-mono text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 underline decoration-dotted underline-offset-4 transition" title="Cliquer pour configurer le temps">
+                        05:00
+                    </button>
+                </div>
+
+                <!-- Status Pill -->
+                <span id="timer-status-badge" class="hidden xl:inline-block font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+                    Prêt
+                </span>
+
+                <!-- Play / Pause / Reset / Config Buttons -->
+                <div class="flex items-center gap-1.5 pl-1 border-l border-slate-300 dark:border-slate-800">
+                    <button onclick="toggleTimer()" id="btn-timer-toggle" class="p-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white dark:text-studio-bg font-bold transition shadow-md shadow-emerald-500/20" title="Démarrer / Pause">
+                        <svg id="icon-play" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                        <svg id="icon-pause" class="w-4 h-4 hidden" fill="currentColor" viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+                    </button>
+                    <button onclick="resetTimer()" class="p-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-transparent text-slate-700 dark:text-slate-300 transition" title="Réinitialiser le chrono">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    </button>
+                    <button onclick="openTimerModal()" class="p-1.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-300 border border-slate-200 dark:border-transparent hover:border-amber-400/40 text-slate-700 dark:text-slate-300 transition" title="Configurer la durée du timer">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Right: Theme Toggle + Import File + Reset + Fullscreen -->
+            <div class="flex items-center gap-2">
+                <!-- Prominent Light / Dark Mode Switcher -->
+                <button onclick="toggleTheme()" id="btn-theme-toggle" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-slate-200 dark:hover:bg-studio-elevated border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-amber-300 transition shadow-sm" title="Basculer entre Mode Clair et Mode Sombre">
+                    <svg id="icon-sun" class="w-4 h-4 text-amber-400 hidden dark:block" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                    <svg id="icon-moon" class="w-4 h-4 text-slate-700 block dark:hidden" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                    <span id="theme-label" class="hidden sm:inline">Mode Clair</span>
+                </button>
+
+                <label for="file-upload-input" class="cursor-pointer flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 dark:bg-sky-500 hover:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-studio-bg font-bold text-xs sm:text-sm transition shadow-md shadow-sky-500/20">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.3"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    <span>Importer (.html / .pptx)</span>
+                </label>
+                <input id="file-upload-input" type="file" accept=".html,.htm,.pptx" class="hidden" onchange="handleFileSelect(event)" />
+
+                <button onclick="openResetConfirm()" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-rose-500/15 border border-slate-300 dark:border-slate-700 hover:border-rose-500/40 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-300 transition" title="Nouveau projet / Réinitialiser">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                    <span class="hidden lg:inline">Nouveau projet</span>
+                </button>
+
+                <button onclick="openPresentationWindow()" id="btn-present-mode" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 dark:bg-emerald-500 hover:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-studio-bg font-bold text-xs sm:text-sm transition shadow-md shadow-emerald-500/20" title="Ouvrir la présentation seule dans un nouvel onglet">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                    <span>Présenter</span>
+                </button>
+
+                <button onclick="toggleFullscreen()" class="p-1.5 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 transition hidden sm:inline-flex" title="Plein écran">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Global Timer Progress Bar -->
+        <div class="max-w-[1750px] mx-auto mt-2 h-1.5 bg-slate-200 dark:bg-slate-900 rounded-full overflow-hidden">
+            <div id="timer-progress-bar" class="h-full bg-sky-500 dark:bg-sky-400 transition-all duration-300 rounded-full" style="width: 0%"></div>
+        </div>
+    </header>
+
+    <!-- Toast Notification Banner (Replaces alert) -->
+    <div id="toast-banner" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2.5 bg-white dark:bg-studio-elevated border border-sky-500/50 text-slate-900 dark:text-white px-4 py-2.5 rounded-2xl shadow-2xl text-xs sm:text-sm font-medium">
+        <span class="w-2 h-2 rounded-full bg-sky-500 dark:bg-sky-400"></span>
+        <span id="toast-text">Notification</span>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MAIN WORKSPACE: DROPZONE OR SPLIT STUDIO (SLIDE VIEWER + TELEPROMPTER)-->
+    <!-- ===================================================================== -->
+    <main id="drop-zone-area" class="flex-1 flex flex-col max-w-[1750px] w-full mx-auto p-3 sm:p-5 gap-4 relative">
+
+        <!-- Drag & Drop Overlay -->
+        <div id="drag-overlay" class="hidden fixed inset-0 bg-white/90 dark:bg-studio-bg/90 backdrop-blur-md z-50 flex-col items-center justify-center p-6 border-4 border-dashed border-sky-500 dark:border-sky-400 m-4 rounded-3xl pointer-events-none">
+            <div class="w-16 h-16 rounded-2xl bg-sky-500/20 border border-sky-500 dark:border-sky-400 text-sky-600 dark:text-sky-400 flex items-center justify-center mb-4">
+                <svg class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <h2 class="font-display font-extrabold text-2xl sm:text-3xl text-slate-900 dark:text-white">Dépose ton exposé ici !</h2>
+            <p class="text-slate-600 dark:text-slate-300 text-sm mt-1">Formats supportés : <strong class="text-sky-600 dark:text-sky-400">.HTML</strong> (avec animations) ou <strong class="text-amber-600 dark:text-amber-400">.PPTX</strong> (PowerPoint)</p>
+        </div>
+
+        <!-- WELCOME / EMPTY STATE (Shown when no project is loaded) -->
+        <section id="empty-state" class="flex-1 flex items-center justify-center py-6">
+            <div class="max-w-3xl w-full bg-white/95 dark:bg-studio-surface/95 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-10 text-center shadow-xl dark:shadow-2xl">
+                <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/30 text-sky-700 dark:text-sky-300 font-mono text-xs mb-4">
+                    <span>UNIVERSAL ORAL TELEPROMPTER & STAGE</span>
+                </div>
+                <h1 class="font-display font-extrabold text-2xl sm:text-4xl text-slate-900 dark:text-white mb-3">
+                    Prépare et présente <span class="text-transparent bg-clip-text bg-gradient-to-r from-sky-600 to-emerald-600 dark:from-sky-400 dark:to-emerald-400">n'importe quel exposé</span>
+                </h1>
+                <p class="text-slate-600 dark:text-slate-400 text-sm sm:text-base max-w-xl mx-auto mb-8 leading-relaxed">
+                    Importe ton diaporama (<strong class="text-slate-900 dark:text-white">.html</strong> en gardant 100 % de ses animations ou <strong class="text-slate-900 dark:text-white">.pptx</strong> PowerPoint), écris ton texte oral pour chaque diapositive et règle ton chronomètre sur mesure.
+                </p>
+
+                <!-- Drag & Drop Box -->
+                <label for="file-upload-input" class="cursor-pointer block border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 bg-slate-50 dark:bg-studio-card/60 hover:bg-sky-50/50 dark:hover:bg-studio-card rounded-2xl p-8 transition group mb-6">
+                    <div class="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/30 text-sky-600 dark:text-sky-400 flex items-center justify-center mx-auto mb-3 group-hover:scale-110 transition">
+                        <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    </div>
+                    <div class="font-display font-bold text-base sm:text-lg text-slate-900 dark:text-white">Glisse ton fichier <span class="text-sky-600 dark:text-sky-400">.html</span> ou <span class="text-amber-600 dark:text-amber-400">.pptx</span> ici</div>
+                    <div class="text-xs text-slate-500 dark:text-slate-400 mt-1">ou clique pour parcourir ton ordinateur / téléphone</div>
+                </label>
+
+                <div class="flex flex-col sm:flex-row items-center justify-center gap-3">
+                    <button onclick="loadDemoPresentation()" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-500/15 dark:bg-studio-elevated hover:bg-amber-500/25 dark:hover:bg-slate-700 border border-amber-500/40 dark:border-slate-700 text-sm font-semibold text-amber-800 dark:text-amber-300 transition flex items-center justify-center gap-2">
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                        <span>Charger un exposé de démonstration</span>
+                    </button>
+                    <button onclick="startBlankPresentation()" class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-slate-200 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-800 text-sm font-medium text-slate-700 dark:text-slate-300 transition">
+                        + Créer des fiches sans fichier
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ACTIVE STUDIO WORKSPACE (Split View: Left Slide Stage + Right Script/Teleprompter) -->
+        <section id="studio-workspace" class="hidden flex-1 flex-col gap-4">
+            
+            <!-- Main Split Grid -->
+            <div class="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                
+                <!-- LEFT COLUMN (7 cols): LIVE SLIDE STAGE & CONTROLS -->
+                <div class="lg:col-span-7 flex flex-col justify-between bg-white dark:bg-studio-surface border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-lg dark:shadow-2xl">
+                    
+                    <!-- Slide Header Bar -->
+                    <div class="px-4 py-2.5 bg-slate-50 dark:bg-studio-card/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <span id="source-type-tag" class="font-mono text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">HTML LIVE</span>
+                            <span id="slide-indicator-text" class="font-mono text-xs sm:text-sm font-bold text-slate-900 dark:text-white">Diapo 1 / 5</span>
+                        </div>
+
+                        <div class="flex items-center gap-1.5">
+                            <button onclick="addManualSlide()" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-emerald-700 dark:text-emerald-300 border border-slate-300 dark:border-slate-700 transition" title="Ajouter une fiche diapo">
+                                + Diapo
+                            </button>
+                            <button onclick="removeCurrentSlide()" id="btn-remove-slide" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-rose-500/15 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 border border-slate-300 dark:border-slate-700 transition" title="Supprimer cette fiche">
+                                Suppr.
+                            </button>
+                            <button onclick="toggleStageFocus()" id="btn-stage-focus" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-sky-500/15 text-xs font-semibold text-sky-700 dark:text-sky-300 border border-slate-300 dark:border-slate-700 transition" title="Agrandir / Réduire le panneau">
+                                Agrandir
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Stage Viewport (Either Sandboxed HTML Iframe OR Parsed PPTX/Custom Slide Card) -->
+                    <div class="flex-1 relative min-h-[340px] sm:min-h-[430px] slide-canvas-bg flex flex-col">
+                        <!-- Mode A: Live Interactive HTML Iframe (keeps 100% of animations & JS) -->
+                        <iframe id="html-slide-iframe" class="hidden w-full h-full flex-1 border-0 bg-white dark:bg-slate-950" sandbox="allow-scripts allow-same-origin"></iframe>
+
+                        <!-- Mode B: Native Rendered Slide (for .pptx, Demo, or Manual slides) -->
+                        <div id="native-slide-viewer" class="flex-1 p-6 sm:p-10 flex flex-col justify-between overflow-y-auto"></div>
+                    </div>
+
+                    <!-- Slide Navigation Footer -->
+                    <div class="px-4 py-3 bg-slate-50 dark:bg-studio-card/90 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+                        <button onclick="prevSlide()" id="btn-prev-slide" class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-transparent disabled:opacity-40 text-xs sm:text-sm font-semibold text-slate-800 dark:text-white transition">
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
+                            <span>Précédent</span>
+                        </button>
+
+                        <span class="hidden sm:inline-block text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            Astuce : utilise les flèches <kbd class="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-800 rounded text-slate-800 dark:text-slate-200">←</kbd> <kbd class="px-1.5 py-0.5 bg-slate-200 dark:bg-slate-800 rounded text-slate-800 dark:text-slate-200">→</kbd>
+                        </span>
+
+                        <button onclick="nextSlide()" id="btn-next-slide" class="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 dark:bg-sky-500 hover:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-40 text-white dark:text-studio-bg font-bold text-xs sm:text-sm transition shadow-md shadow-sky-500/20">
+                            <span>Suivant</span>
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><polyline points="9 18 15 12 9 6"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- RIGHT COLUMN (5 cols): PER-SLIDE SCRIPT & TELEPROMPTER -->
+                <div id="teleprompter-panel" class="lg:col-span-5 flex flex-col justify-between bg-white dark:bg-studio-surface border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-lg dark:shadow-2xl">
+                    
+                    <!-- Teleprompter Header & Controls -->
+                    <div class="px-4 py-2.5 bg-slate-50 dark:bg-studio-card/80 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                        <div class="flex items-center gap-2">
+                            <svg class="w-4 h-4 text-amber-500 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+                            <span class="font-display font-bold text-xs sm:text-sm text-slate-900 dark:text-white">Texte à dire — Diapo <span id="script-slide-num">1</span></span>
+                        </div>
+
+                        <!-- Font Size & Mode Controls -->
+                        <div class="flex items-center gap-1.5">
+                            <div class="flex items-center bg-slate-200/80 dark:bg-slate-900 rounded-lg p-0.5 border border-slate-300 dark:border-slate-800">
+                                <button onclick="setScriptFontSize('text-sm')" class="font-btn px-2 py-0.5 rounded text-[11px] font-mono text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" data-size="text-sm">S</button>
+                                <button onclick="setScriptFontSize('text-base')" class="font-btn px-2 py-0.5 rounded text-[11px] font-mono bg-sky-600 dark:bg-sky-500 text-white dark:text-studio-bg font-bold" data-size="text-base">M</button>
+                                <button onclick="setScriptFontSize('text-lg')" class="font-btn px-2 py-0.5 rounded text-[11px] font-mono text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" data-size="text-lg">L</button>
+                                <button onclick="setScriptFontSize('text-xl')" class="font-btn px-2 py-0.5 rounded text-[11px] font-mono text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white" data-size="text-xl">XL</button>
+                            </div>
+                            <button onclick="toggleAutoScroll()" id="btn-autoscroll" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300 transition" title="Défilement automatique doux du texte">
+                                Auto-Scroll: OFF
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Optional Slide Title Input -->
+                    <div class="px-4 pt-3 pb-1">
+                        <input id="slide-title-input" type="text" oninput="updateCurrentSlideTitle(this.value)" placeholder="Titre ou repère de cette diapositive..." class="w-full bg-slate-50 dark:bg-studio-card/70 border border-slate-300 dark:border-slate-800 focus:border-sky-500 dark:focus:border-sky-400 rounded-xl px-3 py-1.5 text-xs sm:text-sm font-semibold text-amber-700 dark:text-amber-300 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none transition" />
+                    </div>
+
+                    <!-- Main Editable Script Area -->
+                    <div class="flex-1 p-4 flex flex-col">
+                        <textarea id="slide-script-textarea" oninput="updateCurrentSlideScript(this.value)" placeholder="Écris ou colle ici exactement ce que tu veux dire pendant cette diapositive...&#10;&#10;• Utilise des tirets pour tes idées clés&#10;• Mets en MAJUSCULES les mots sur lesquels insister&#10;• Indique [PAUSE] ou [REGARDER LE JURY]" class="w-full flex-1 min-h-[260px] bg-slate-50 dark:bg-studio-bg/90 border border-slate-300 dark:border-slate-800 focus:border-sky-500 dark:focus:border-sky-400 rounded-2xl p-4 text-slate-900 dark:text-slate-100 text-base leading-relaxed resize-none focus:outline-none transition"></textarea>
+                    </div>
+
+                    <!-- Script Stats Footer (Word count, Speaking time, Auto-save status) -->
+                    <div class="px-4 py-2.5 bg-slate-50 dark:bg-studio-card/90 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                        <div class="flex items-center gap-3 text-slate-700 dark:text-slate-300">
+                            <span><strong id="word-count" class="text-sky-600 dark:text-sky-400">0</strong> mots</span>
+                            <span class="text-slate-400 dark:text-slate-600">•</span>
+                            <span>Temps estimé : <strong id="est-speaking-time" class="text-amber-600 dark:text-amber-400">0s</strong></span>
+                        </div>
+                        <div class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 text-[11px]">
+                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400"></span>
+                            <span>Sauvegardé</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM THUMBNAIL / SLIDE STRIP -->
+            <div class="bg-white dark:bg-studio-surface border border-slate-200 dark:border-slate-800 rounded-2xl p-2.5">
+                <div id="slide-strip" class="flex items-center gap-2.5 overflow-x-auto pb-1"></div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: TIMER CONFIGURATION (MINUTES, SECONDS & QUICK PRESETS)       -->
+    <!-- ===================================================================== -->
+    <div id="timer-modal" class="fixed inset-0 bg-slate-900/75 dark:bg-slate-950/85 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-studio-surface border border-slate-200 dark:border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl animate-slide-in">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="font-display font-extrabold text-xl text-slate-900 dark:text-white">Configurer le Chronomètre</h2>
+                <button onclick="closeTimerModal()" class="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300">✕</button>
+            </div>
+
+            <p class="text-xs text-slate-600 dark:text-slate-400 mb-4">Choisis la durée totale de ton oral. Le chrono passera en <strong class="text-emerald-600 dark:text-emerald-400">vert</strong> à l'approche de la cible et en <strong class="text-rose-600 dark:text-rose-400">rouge</strong> en cas de dépassement.</p>
+
+            <!-- Quick Presets -->
+            <div class="mb-5">
+                <label class="block text-[11px] font-mono uppercase text-slate-500 dark:text-slate-400 mb-2">Durées rapides :</label>
+                <div class="grid grid-cols-4 gap-2">
+                    <button onclick="applyTimerPreset(3, 0)" class="py-2 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-sky-500/20 border border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 font-mono text-xs font-bold text-slate-900 dark:text-white transition">03:00</button>
+                    <button onclick="applyTimerPreset(5, 0)" class="py-2 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-sky-500/20 border border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 font-mono text-xs font-bold text-slate-900 dark:text-white transition">05:00</button>
+                    <button onclick="applyTimerPreset(10, 0)" class="py-2 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-sky-500/20 border border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 font-mono text-xs font-bold text-slate-900 dark:text-white transition">10:00</button>
+                    <button onclick="applyTimerPreset(15, 0)" class="py-2 rounded-xl bg-slate-100 dark:bg-studio-card hover:bg-sky-500/20 border border-slate-300 dark:border-slate-700 hover:border-sky-500 dark:hover:border-sky-400 font-mono text-xs font-bold text-slate-900 dark:text-white transition">15:00</button>
+                </div>
+            </div>
+
+            <!-- Custom Minutes & Seconds -->
+            <div class="grid grid-cols-2 gap-3 mb-5">
+                <div>
+                    <label class="block text-xs font-mono text-slate-700 dark:text-slate-300 mb-1">Minutes</label>
+                    <input id="input-target-min" type="number" min="0" max="120" value="5" class="w-full bg-slate-50 dark:bg-studio-card border border-slate-300 dark:border-slate-700 focus:border-sky-500 dark:focus:border-sky-400 rounded-xl px-3 py-2.5 font-mono text-lg font-bold text-slate-900 dark:text-white focus:outline-none" />
+                </div>
+                <div>
+                    <label class="block text-xs font-mono text-slate-700 dark:text-slate-300 mb-1">Secondes</label>
+                    <input id="input-target-sec" type="number" min="0" max="59" value="0" class="w-full bg-slate-50 dark:bg-studio-card border border-slate-300 dark:border-slate-700 focus:border-sky-500 dark:focus:border-sky-400 rounded-xl px-3 py-2.5 font-mono text-lg font-bold text-slate-900 dark:text-white focus:outline-none" />
+                </div>
+            </div>
+
+            <!-- Timer Direction Choice -->
+            <div class="mb-6">
+                <label class="block text-xs font-mono text-slate-700 dark:text-slate-300 mb-2">Affichage du temps :</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="choice-countup" onclick="setTimerCountdownMode(false)" class="py-2 px-3 rounded-xl border text-xs font-semibold transition bg-sky-500/20 border-sky-500 dark:border-sky-400 text-sky-800 dark:text-sky-300">
+                        Chronomètre (00:00 → Fin)
+                    </button>
+                    <button id="choice-countdown" onclick="setTimerCountdownMode(true)" class="py-2 px-3 rounded-xl border text-xs font-semibold transition bg-slate-100 dark:bg-studio-card border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400">
+                        Compte à rebours (Fin → 00:00)
+                    </button>
+                </div>
+            </div>
+
+            <button onclick="saveTimerConfig()" class="w-full py-3 rounded-xl bg-sky-600 dark:bg-sky-500 hover:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-studio-bg font-display font-bold text-sm transition shadow-lg shadow-sky-500/20">
+                Appliquer la configuration
+            </button>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: RESET CONFIRMATION (NO BROWSER CONFIRM() USED)               -->
+    <!-- ===================================================================== -->
+    <div id="reset-modal" class="fixed inset-0 bg-slate-900/75 dark:bg-slate-950/85 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-studio-surface border border-slate-200 dark:border-slate-700 rounded-3xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div class="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto mb-3">
+                <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+            </div>
+            <h3 class="font-display font-bold text-lg text-slate-900 dark:text-white mb-1">Démarrer un nouveau projet ?</h3>
+            <p class="text-xs text-slate-600 dark:text-slate-400 mb-5">Cela effacera l'exposé actuel et les notes enregistrées pour repartir à zéro.</p>
+            <div class="grid grid-cols-2 gap-2.5">
+                <button onclick="closeResetConfirm()" class="py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 transition">Annuler</button>
+                <button onclick="confirmFullReset()" class="py-2.5 rounded-xl bg-rose-600 dark:bg-rose-500 hover:bg-rose-500 dark:hover:bg-rose-400 text-white text-xs font-bold transition">Tout effacer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 3: POPUP BLOCKER FALLBACK (IF BROWSER BLOCKS NEW TAB)           -->
+    <!-- ===================================================================== -->
+    <div id="popup-fallback-modal" class="fixed inset-0 bg-slate-900/75 dark:bg-slate-950/85 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white dark:bg-studio-surface border border-slate-200 dark:border-slate-700 rounded-3xl max-w-md w-full p-6 shadow-2xl animate-slide-in">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-display font-bold text-lg text-slate-900 dark:text-white">Nouvel onglet bloqué par le navigateur</h3>
+                <button onclick="closePopupFallbackModal()" class="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300">✕</button>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mb-5 leading-relaxed">
+                Ton navigateur a empêché l'ouverture automatique de la fenêtre de présentation. Autorise les fenêtres pop-up pour ce site ou ouvre le lien généré ci-dessous :
+            </p>
+            <div class="flex flex-col sm:flex-row gap-2.5">
+                <a id="fallback-present-link" target="_blank" rel="noopener" onclick="closePopupFallbackModal()" class="flex-1 text-center py-2.5 px-4 rounded-xl bg-emerald-600 dark:bg-emerald-500 hover:bg-emerald-500 dark:hover:bg-emerald-400 text-white dark:text-studio-bg font-bold text-xs sm:text-sm transition">
+                    Ouvrir la présentation seule ↗
+                </a>
+                <button onclick="closePopupFallbackModal()" class="py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 transition">
+                    Fermer
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. STATE & LOCALSTORAGE PERSISTENCE (THEME + PROJECT)
+        // =========================================================================
+        const STORAGE_KEY = 'oralstudio_project_v1';
+        const THEME_KEY = 'oralstudio_theme_v1';
+
+        let state = {
+            projectName: '',
+            mode: 'empty', // 'empty' | 'html' | 'pptx' | 'manual'
+            htmlContent: '',
+            slides: [], // [{ title: string, bullets: string[], script: string }]
+            currentSlide: 0,
+            scriptFontSize: 'text-base',
+            timer: {
+                targetSeconds: 300, // 5 min default
+                elapsedSeconds: 0,
+                isCountdown: false
+            }
+        };
+
+        let timerInterval = null;
+        let autoScrollInterval = null;
+        let isStageFocused = false;
+
+        function initStudio() {
+            initTheme();
+            setupDragAndDrop();
+            setupKeyboardShortcuts();
+            loadFromStorage();
+            updateTimerUI();
+            renderWorkspace();
+        }
+
+        function initTheme() {
+            const savedTheme = localStorage.getItem(THEME_KEY);
+            const useDark = savedTheme ? savedTheme === 'dark' : true;
+            applyTheme(useDark);
+        }
+
+        function applyTheme(isDark) {
+            const htmlEl = document.documentElement;
+            const labelEl = document.getElementById('theme-label');
+            if (isDark) {
+                htmlEl.classList.add('dark');
+                if (labelEl) labelEl.textContent = 'Mode Clair';
+            } else {
+                htmlEl.classList.remove('dark');
+                if (labelEl) labelEl.textContent = 'Mode Sombre';
+            }
+            try {
+                localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+            } catch (_) {}
+        }
+
+        function toggleTheme() {
+            const isCurrentlyDark = document.documentElement.classList.contains('dark');
+            applyTheme(!isCurrentlyDark);
+            showToast(!isCurrentlyDark ? 'Mode Sombre activé' : 'Mode Clair activé');
+        }
+
+        function saveToStorage() {
+            try {
+                // Avoid exceeding localStorage quota if a huge HTML file was loaded
+                const payload = {
+                    ...state,
+                    htmlContent: state.htmlContent.length < 1500000 ? state.htmlContent : ''
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+            } catch (e) {
+                console.warn('LocalStorage save skipped:', e);
+            }
+        }
+
+        function loadFromStorage() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                if (saved && Array.isArray(saved.slides) && saved.slides.length > 0) {
+                    state = { ...state, ...saved };
+                }
+            } catch (e) {
+                console.warn('Could not restore session:', e);
+            }
+        }
+
+        function showToast(message) {
+            const toast = document.getElementById('toast-banner');
+            document.getElementById('toast-text').textContent = message;
+            toast.classList.remove('hidden');
+            toast.classList.add('flex');
+            clearTimeout(window._toastTimeout);
+            window._toastTimeout = setTimeout(() => {
+                toast.classList.add('hidden');
+                toast.classList.remove('flex');
+            }, 3400);
+        }
+
+        // =========================================================================
+        // 2. FILE IMPORTER (.HTML WITH ANIMATIONS & .PPTX WITH JSZIP)
+        // =========================================================================
+        function setupDragAndDrop() {
+            const overlay = document.getElementById('drag-overlay');
+            let dragCounter = 0;
+
+            window.addEventListener('dragenter', e => {
+                e.preventDefault();
+                dragCounter++;
+                overlay.classList.remove('hidden');
+                overlay.classList.add('flex');
+            });
+
+            window.addEventListener('dragleave', e => {
+                e.preventDefault();
+                dragCounter--;
+                if (dragCounter <= 0) {
+                    dragCounter = 0;
+                    overlay.classList.add('hidden');
+                    overlay.classList.remove('flex');
+                }
+            });
+
+            window.addEventListener('dragover', e => e.preventDefault());
+
+            window.addEventListener('drop', e => {
+                e.preventDefault();
+                dragCounter = 0;
+                overlay.classList.add('hidden');
+                overlay.classList.remove('flex');
+                if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    processUploadedFile(e.dataTransfer.files[0]);
+                }
+            });
+        }
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) processUploadedFile(file);
+            event.target.value = '';
+        }
+
+        async function processUploadedFile(file) {
+            const ext = file.name.split('.').pop().toLowerCase();
+
+            if (ext === 'html' || ext === 'htm') {
+                const reader = new FileReader();
+                reader.onload = e => {
+                    const htmlText = e.target.result;
+                    // Auto-detect approximate slide count in HTML (sections, .slide, or slidesData)
+                    const detectedCount = detectHtmlSlideCount(htmlText);
+                    const generatedSlides = Array.from({ length: detectedCount }, (_, i) => ({
+                        title: `Diapositive ${i + 1}`,
+                        bullets: [],
+                        script: ''
+                    }));
+
+                    state.projectName = file.name;
+                    state.mode = 'html';
+                    state.htmlContent = htmlText;
+                    state.slides = generatedSlides;
+                    state.currentSlide = 0;
+                    saveToStorage();
+                    renderWorkspace();
+                    showToast(`Exposé HTML chargé (${detectedCount} fiches créées, animations actives) !`);
+                };
+                reader.readAsText(file);
+            } else if (ext === 'pptx') {
+                if (typeof JSZip === 'undefined') {
+                    showToast("Bibliothèque PPTX en cours de chargement, réessaie dans 2 secondes.");
+                    return;
+                }
+                showToast("Extraction des diapositives PowerPoint en cours...");
+                await parsePptxFile(file);
+            } else {
+                showToast("Format non supporté. Utilise un fichier .html ou .pptx.");
+            }
+        }
+
+        function detectHtmlSlideCount(html) {
+            try {
+                const matches = html.match(/id\s*:\s*\d+/g);
+                if (matches && matches.length >= 2 && matches.length <= 40) return matches.length;
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+                const slideEls = doc.querySelectorAll('.slide, [data-slide], section.step');
+                if (slideEls.length >= 2) return slideEls.length;
+            } catch (_) {}
+            return 6; // Default comfortable deck size, easily extendable with "+ Diapo"
+        }
+
+        async function parsePptxFile(file) {
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const zip = await JSZip.loadAsync(arrayBuffer);
+
+                // Find all ppt/slides/slide1.xml, slide2.xml, ...
+                const slideFiles = Object.keys(zip.files)
+                    .filter(name => /^ppt\/slides\/slide\d+\.xml$/.test(name))
+                    .sort((a, b) => {
+                        const numA = parseInt(a.match(/\d+/)[0], 10);
+                        const numB = parseInt(b.match(/\d+/)[0], 10);
+                        return numA - numB;
+                    });
+
+                if (slideFiles.length === 0) {
+                    showToast("Aucune diapositive trouvée dans ce fichier .pptx.");
+                    return;
+                }
+
+                const extractedSlides = [];
+                const parser = new DOMParser();
+
+                for (let i = 0; i < slideFiles.length; i++) {
+                    const slideXmlStr = await zip.files[slideFiles[i]].async('string');
+                    const xmlDoc = parser.parseFromString(slideXmlStr, 'application/xml');
+
+                    // Extract paragraphs (<a:p>) and text runs (<a:t>)
+                    const paragraphs = Array.from(xmlDoc.getElementsByTagName('a:p'))
+                        .map(p => Array.from(p.getElementsByTagName('a:t')).map(t => t.textContent).join('').trim())
+                        .filter(text => text.length > 0);
+
+                    const title = paragraphs[0] || `Diapositive ${i + 1}`;
+                    const bullets = paragraphs.slice(1);
+
+                    // Also extract existing PowerPoint speaker notes if present!
+                    let speakerNotes = '';
+                    const notePath = `ppt/notesSlides/notesSlide${i + 1}.xml`;
+                    if (zip.files[notePath]) {
+                        const noteXmlStr = await zip.files[notePath].async('string');
+                        const noteDoc = parser.parseFromString(noteXmlStr, 'application/xml');
+                        speakerNotes = Array.from(noteDoc.getElementsByTagName('a:p'))
+                            .map(p => Array.from(p.getElementsByTagName('a:t')).map(t => t.textContent).join('').trim())
+                            .filter(t => t && !/^\d+$/.test(t))
+                            .join('\n');
+                    }
+
+                    extractedSlides.push({
+                        title,
+                        bullets,
+                        script: speakerNotes
+                    });
+                }
+
+                state.projectName = file.name;
+                state.mode = 'pptx';
+                state.htmlContent = '';
+                state.slides = extractedSlides;
+                state.currentSlide = 0;
+                saveToStorage();
+                renderWorkspace();
+                showToast(`${extractedSlides.length} diapositives extraites depuis ${file.name} !`);
+            } catch (err) {
+                console.error(err);
+                showToast("Erreur lors de la lecture du fichier .pptx.");
+            }
+        }
+
+        // =========================================================================
+        // 3. DEMO & MANUAL DECK GENERATORS
+        // =========================================================================
+        function loadDemoPresentation() {
+            state.projectName = 'Exposé_Démo_OralStudio.pptx';
+            state.mode = 'manual';
+            state.htmlContent = '';
+            state.currentSlide = 0;
+            state.slides = [
+                {
+                    title: "Introduction — Accroche & Problématique",
+                    bullets: [
+                        "Présentation du sujet et du contexte",
+                        "Pourquoi ce thème est essentiel aujourd'hui",
+                        "Annonce du plan en 3 parties"
+                    ],
+                    script: "Bonjour à toutes et à tous.\n\nAujourd'hui, je vais vous présenter mon exposé. Pour commencer, posons-nous une question simple : comment ce sujet influence-t-il notre quotidien ?\n\n[REGARDER LE JURY]\n\nMon intervention s'organisera en trois grandes parties."
+                },
+                {
+                    title: "I. Contexte et Chiffres Clés",
+                    bullets: [
+                        "Données essentielles à retenir",
+                        "Évolution marquante ces dernières années",
+                        "Exemple concret observé"
+                    ],
+                    script: "Dans cette première partie, observons les chiffres clés à l'écran.\n\nOn remarque une évolution très nette qui illustre l'importance du phénomène.\n\n[PAUSE DE 2 SECONDES]"
+                },
+                {
+                    title: "II. Analyse Approfondie & Démonstration",
+                    bullets: [
+                        "Fonctionnement technique / mécanisme principal",
+                        "Avantages observés sur le terrain",
+                        "Limites ou défis à surmonter"
+                    ],
+                    script: "Passons maintenant au cœur du sujet : comment cela fonctionne-t-il concrètement ?\n\nIl faut distinguer deux aspects essentiels : d'une part les avantages majeurs, et d'autre part les limites qu'il convient de nuancer."
+                },
+                {
+                    title: "Conclusion & Ouverture",
+                    bullets: [
+                        "Synthèse des idées principales",
+                        "Ce que ce travail m'a apporté",
+                        "Question d'ouverture pour le débat"
+                    ],
+                    script: "Pour conclure, retenons que la rigueur et l'analyse permettent de mieux comprendre ces enjeux.\n\nJe vous remercie de votre attention et je suis prêt à répondre à vos questions."
+                }
+            ];
+            saveToStorage();
+            renderWorkspace();
+            showToast("Exposé de démonstration chargé !");
+        }
+
+        function startBlankPresentation() {
+            state.projectName = 'Mon_Oral_Perso';
+            state.mode = 'manual';
+            state.htmlContent = '';
+            state.currentSlide = 0;
+            state.slides = [
+                { title: "Diapositive 1 — Introduction", bullets: ["Accroche", "Annonce du plan"], script: "" },
+                { title: "Diapositive 2 — Développement", bullets: ["Argument 1", "Exemple concret"], script: "" },
+                { title: "Diapositive 3 — Conclusion", bullets: ["Bilan", "Ouverture"], script: "" }
+            ];
+            saveToStorage();
+            renderWorkspace();
+            showToast("Nouveau projet de fiches créé !");
+        }
+
+        // =========================================================================
+        // 4. WORKSPACE RENDERER & SYNCHRONIZED NAVIGATION
+        // =========================================================================
+        function renderWorkspace() {
+            const emptySec = document.getElementById('empty-state');
+            const workSec = document.getElementById('studio-workspace');
+            const badge = document.getElementById('project-badge');
+
+            if (state.mode === 'empty' || state.slides.length === 0) {
+                emptySec.classList.remove('hidden');
+                emptySec.classList.add('flex');
+                workSec.classList.add('hidden');
+                workSec.classList.remove('flex');
+                badge.textContent = 'Aucun fichier importé';
+                return;
+            }
+
+            emptySec.classList.add('hidden');
+            emptySec.classList.remove('flex');
+            workSec.classList.remove('hidden');
+            workSec.classList.add('flex');
+            badge.textContent = state.projectName;
+
+            // Source type badge
+            const tag = document.getElementById('source-type-tag');
+            if (state.mode === 'html') {
+                tag.textContent = 'HTML ANIMÉ';
+                tag.className = 'font-mono text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-400/30';
+            } else if (state.mode === 'pptx') {
+                tag.textContent = 'POWERPOINT (.PPTX)';
+                tag.className = 'font-mono text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30';
+            } else {
+                tag.textContent = 'FICHES ORALES';
+                tag.className = 'font-mono text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+            }
+
+            // Setup HTML iframe once if in HTML mode
+            const iframe = document.getElementById('html-slide-iframe');
+            const nativeViewer = document.getElementById('native-slide-viewer');
+
+            if (state.mode === 'html' && state.htmlContent) {
+                iframe.classList.remove('hidden');
+                nativeViewer.classList.add('hidden');
+                if (iframe.dataset.loaded !== state.projectName) {
+                    iframe.srcdoc = state.htmlContent;
+                    iframe.dataset.loaded = state.projectName;
+                }
+            } else {
+                iframe.classList.add('hidden');
+                nativeViewer.classList.remove('hidden');
+            }
+
+            syncSlideUI();
+            renderSlideStrip();
+        }
+
+        function syncSlideUI() {
+            const total = state.slides.length;
+            if (state.currentSlide >= total) state.currentSlide = total - 1;
+            if (state.currentSlide < 0) state.currentSlide = 0;
+
+            const slide = state.slides[state.currentSlide];
+
+            // Counters & Buttons
+            document.getElementById('slide-indicator-text').textContent = `Diapo ${state.currentSlide + 1} / ${total}`;
+            document.getElementById('script-slide-num').textContent = state.currentSlide + 1;
+            document.getElementById('btn-prev-slide').disabled = state.currentSlide === 0;
+            document.getElementById('btn-next-slide').disabled = state.currentSlide === total - 1;
+            document.getElementById('btn-remove-slide').disabled = total <= 1;
+
+            // Right Panel Inputs
+            document.getElementById('slide-title-input').value = slide.title || '';
+            const textarea = document.getElementById('slide-script-textarea');
+            textarea.value = slide.script || '';
+            textarea.scrollTop = 0;
+            applyScriptFontSizeClass();
+            updateScriptStats(slide.script || '');
+
+            // Left Panel Native Slide Rendering (if not HTML iframe)
+            if (state.mode !== 'html' || !state.htmlContent) {
+                const bulletsHtml = (slide.bullets && slide.bullets.length > 0)
+                    ? `<ul class="space-y-3 mt-6">
+                        ${slide.bullets.map(b => `
+                            <li class="flex items-start gap-3 text-sm sm:text-base text-slate-800 dark:text-slate-200 bg-white/90 dark:bg-studio-card/80 border border-slate-200 dark:border-slate-800/90 p-3.5 rounded-xl shadow-xs">
+                                <span class="text-sky-600 dark:text-sky-400 font-bold mt-0.5">▸</span>
+                                <span>${escapeHtml(b)}</span>
+                            </li>
+                        `).join('')}
+                       </ul>`
+                    : `<div class="mt-8 p-5 rounded-2xl bg-white/70 dark:bg-studio-card/50 border border-dashed border-slate-300 dark:border-slate-800 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+                        Fiche prête pour ton passage oral. Utilise le panneau de droite pour rédiger ou lire ton texte.
+                       </div>`;
+
+                document.getElementById('native-slide-viewer').innerHTML = `
+                    <div class="animate-slide-in my-auto">
+                        <div class="inline-flex items-center gap-2 font-mono text-xs text-sky-700 dark:text-sky-400 uppercase tracking-wider mb-2">
+                            <span>Diapositive ${state.currentSlide + 1} sur ${total}</span>
+                        </div>
+                        <h2 class="font-display font-extrabold text-2xl sm:text-4xl text-slate-900 dark:text-white leading-tight">
+                            ${escapeHtml(slide.title || `Diapositive ${state.currentSlide + 1}`)}
+                        </h2>
+                        ${bulletsHtml}
+                    </div>
+                `;
+            }
+
+            // Highlight active thumbnail in strip
+            document.querySelectorAll('.strip-thumb').forEach((el, idx) => {
+                if (idx === state.currentSlide) {
+                    el.className = 'strip-thumb shrink-0 px-3.5 py-2 rounded-xl bg-sky-500/15 dark:bg-sky-500/20 border-2 border-sky-600 dark:border-sky-400 text-left transition min-w-[140px] max-w-[190px]';
+                } else {
+                    el.className = 'strip-thumb shrink-0 px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-studio-card hover:bg-slate-100 dark:hover:bg-studio-elevated border border-slate-200 dark:border-slate-800 text-left transition min-w-[140px] max-w-[190px]';
+                }
+            });
+        }
+
+        function goToSlide(index) {
+            if (index < 0 || index >= state.slides.length) return;
+            const delta = index - state.currentSlide;
+            state.currentSlide = index;
+            saveToStorage();
+            syncSlideUI();
+
+            // Forward arrow key navigation inside sandboxed HTML iframe if applicable
+            if (state.mode === 'html' && delta !== 0) {
+                try {
+                    const iframeWin = document.getElementById('html-slide-iframe').contentWindow;
+                    if (iframeWin) {
+                        const key = delta > 0 ? 'ArrowRight' : 'ArrowLeft';
+                        for (let i = 0; i < Math.abs(delta); i++) {
+                            iframeWin.document.dispatchEvent(new KeyboardEvent('keydown', { key }));
+                        }
+                    }
+                } catch (_) {}
+            }
+        }
+
+        function nextSlide() { if (state.currentSlide < state.slides.length - 1) goToSlide(state.currentSlide + 1); }
+        function prevSlide() { if (state.currentSlide > 0) goToSlide(state.currentSlide - 1); }
+
+        function addManualSlide() {
+            const newIdx = state.slides.length + 1;
+            state.slides.push({
+                title: `Diapositive ${newIdx}`,
+                bullets: [],
+                script: ''
+            });
+            state.currentSlide = state.slides.length - 1;
+            saveToStorage();
+            renderSlideStrip();
+            syncSlideUI();
+            showToast(`Diapositive ${newIdx} ajoutée.`);
+        }
+
+        function removeCurrentSlide() {
+            if (state.slides.length <= 1) return;
+            state.slides.splice(state.currentSlide, 1);
+            if (state.currentSlide >= state.slides.length) {
+                state.currentSlide = state.slides.length - 1;
+            }
+            saveToStorage();
+            renderSlideStrip();
+            syncSlideUI();
+            showToast("Fiche supprimée.");
+        }
+
+        function renderSlideStrip() {
+            const strip = document.getElementById('slide-strip');
+            strip.innerHTML = state.slides.map((s, idx) => `
+                <button onclick="goToSlide(${idx})" class="strip-thumb shrink-0 px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-studio-card border border-slate-200 dark:border-slate-800 text-left transition min-w-[140px] max-w-[190px]">
+                    <div class="flex items-center justify-between gap-1 mb-0.5">
+                        <span class="font-mono text-[11px] font-bold text-sky-600 dark:text-sky-400">#${idx + 1}</span>
+                        ${s.script && s.script.trim().length > 0 ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" title="Texte prêt"></span>' : ''}
+                    </div>
+                    <div class="text-xs font-semibold text-slate-900 dark:text-white truncate">${escapeHtml(s.title || `Diapo ${idx + 1}`)}</div>
+                </button>
+            `).join('');
+            syncSlideUI();
+        }
+
+        // =========================================================================
+        // 5. TELEPROMPTER & SCRIPT EDITOR CONTROLS
+        // =========================================================================
+        function updateCurrentSlideTitle(val) {
+            state.slides[state.currentSlide].title = val;
+            saveToStorage();
+            renderSlideStrip();
+        }
+
+        function updateCurrentSlideScript(val) {
+            state.slides[state.currentSlide].script = val;
+            updateScriptStats(val);
+            saveToStorage();
+        }
+
+        function updateScriptStats(text) {
+            const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+            // Average comfortable oral presentation speed: ~130 words per minute
+            const seconds = Math.round((words / 130) * 60);
+            const mins = Math.floor(seconds / 60);
+            const remSecs = seconds % 60;
+
+            document.getElementById('word-count').textContent = words;
+            document.getElementById('est-speaking-time').textContent = mins > 0
+                ? `${mins}m ${String(remSecs).padStart(2, '0')}s`
+                : `${remSecs}s`;
+        }
+
+        function setScriptFontSize(sizeClass) {
+            state.scriptFontSize = sizeClass;
+            saveToStorage();
+            applyScriptFontSizeClass();
+        }
+
+        function applyScriptFontSizeClass() {
+            const textarea = document.getElementById('slide-script-textarea');
+            textarea.classList.remove('text-sm', 'text-base', 'text-lg', 'text-xl');
+            textarea.classList.add(state.scriptFontSize);
+
+            document.querySelectorAll('.font-btn').forEach(btn => {
+                btn.className = btn.dataset.size === state.scriptFontSize
+                    ? 'font-btn px-2 py-0.5 rounded text-[11px] font-mono bg-sky-600 dark:bg-sky-500 text-white dark:text-studio-bg font-bold'
+                    : 'font-btn px-2 py-0.5 rounded text-[11px] font-mono text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white';
+            });
+        }
+
+        function toggleAutoScroll() {
+            const btn = document.getElementById('btn-autoscroll');
+            const textarea = document.getElementById('slide-script-textarea');
+
+            if (autoScrollInterval) {
+                clearInterval(autoScrollInterval);
+                autoScrollInterval = null;
+                btn.textContent = 'Auto-Scroll: OFF';
+                btn.className = 'px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300 transition';
+            } else {
+                btn.textContent = 'Auto-Scroll: ON';
+                btn.className = 'px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/50 dark:border-emerald-400/50 text-[11px] font-mono text-emerald-700 dark:text-emerald-300 font-bold transition';
+                autoScrollInterval = setInterval(() => {
+                    textarea.scrollTop += 1;
+                }, 45);
+            }
+        }
+
+        function toggleStageFocus() {
+            isStageFocused = !isStageFocused;
+            const panel = document.getElementById('teleprompter-panel');
+            const btn = document.getElementById('btn-stage-focus');
+            if (isStageFocused) {
+                panel.classList.add('lg:col-span-12');
+                btn.textContent = 'Vue partagée';
+            } else {
+                panel.classList.remove('lg:col-span-12');
+                btn.textContent = 'Agrandir';
+            }
+        }
+
+        // =========================================================================
+        // 6. CONFIGURABLE TIMER ENGINE (COUNT-UP & COUNTDOWN + COLOR ALERTS)
+        // =========================================================================
+        function toggleTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+                document.getElementById('icon-play').classList.remove('hidden');
+                document.getElementById('icon-pause').classList.add('hidden');
+            } else {
+                document.getElementById('icon-play').classList.add('hidden');
+                document.getElementById('icon-pause').classList.remove('hidden');
+                timerInterval = setInterval(() => {
+                    state.timer.elapsedSeconds++;
+                    updateTimerUI();
+                }, 1000);
+            }
+        }
+
+        function resetTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            state.timer.elapsedSeconds = 0;
+            document.getElementById('icon-play').classList.remove('hidden');
+            document.getElementById('icon-pause').classList.add('hidden');
+            updateTimerUI();
+        }
+
+        function toggleTimerDirection() {
+            state.timer.isCountdown = !state.timer.isCountdown;
+            saveToStorage();
+            updateTimerUI();
+        }
+
+        function updateTimerUI() {
+            const target = Math.max(1, state.timer.targetSeconds);
+            const elapsed = state.timer.elapsedSeconds;
+            const remaining = target - elapsed;
+
+            // Format target
+            document.getElementById('timer-target-display').textContent = formatTime(target);
+            document.getElementById('timer-mode-label').textContent = state.timer.isCountdown ? 'REBOURS' : 'CHRONO';
+
+            // Format active clock
+            const displayEl = document.getElementById('timer-display');
+            const statusEl = document.getElementById('timer-status-badge');
+            const barEl = document.getElementById('timer-progress-bar');
+
+            if (state.timer.isCountdown) {
+                displayEl.textContent = remaining >= 0 ? formatTime(remaining) : `-${formatTime(Math.abs(remaining))}`;
+            } else {
+                displayEl.textContent = formatTime(elapsed);
+            }
+
+            const ratio = Math.min(100, (elapsed / target) * 100);
+            barEl.style.width = `${ratio}%`;
+
+            // Color states: Overtime (> target) -> Target Zone (>= 80% target) -> Normal Pacing
+            if (elapsed > target) {
+                displayEl.className = 'font-mono font-bold text-lg sm:text-xl tracking-tight text-rose-600 dark:text-rose-400 animate-pulse';
+                statusEl.textContent = 'Temps dépassé !';
+                statusEl.className = 'hidden xl:inline-block font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/40';
+                barEl.className = 'h-full bg-rose-500 transition-all duration-300 rounded-full';
+            } else if (elapsed >= target * 0.8 && elapsed > 0) {
+                displayEl.className = 'font-mono font-bold text-lg sm:text-xl tracking-tight text-emerald-600 dark:text-emerald-400';
+                statusEl.textContent = 'Zone de fin (Top !)';
+                statusEl.className = 'hidden xl:inline-block font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40';
+                barEl.className = 'h-full bg-emerald-500 dark:bg-emerald-400 transition-all duration-300 rounded-full';
+            } else {
+                displayEl.className = 'font-mono font-bold text-lg sm:text-xl tracking-tight text-sky-600 dark:text-sky-400';
+                statusEl.textContent = elapsed === 0 ? 'Prêt' : 'En cours';
+                statusEl.className = 'hidden xl:inline-block font-mono text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30';
+                barEl.className = 'h-full bg-sky-500 dark:bg-sky-400 transition-all duration-300 rounded-full';
+            }
+        }
+
+        function formatTime(totalSecs) {
+            const m = String(Math.floor(totalSecs / 60)).padStart(2, '0');
+            const s = String(totalSecs % 60).padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        // Timer Config Modal
+        function openTimerModal() {
+            const modal = document.getElementById('timer-modal');
+            document.getElementById('input-target-min').value = Math.floor(state.timer.targetSeconds / 60);
+            document.getElementById('input-target-sec').value = state.timer.targetSeconds % 60;
+            setTimerCountdownMode(state.timer.isCountdown);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeTimerModal() {
+            const modal = document.getElementById('timer-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function applyTimerPreset(mins, secs) {
+            document.getElementById('input-target-min').value = mins;
+            document.getElementById('input-target-sec').value = secs;
+        }
+
+        function setTimerCountdownMode(isCd) {
+            state.timer.isCountdown = isCd;
+            const btnUp = document.getElementById('choice-countup');
+            const btnDown = document.getElementById('choice-countdown');
+            if (!isCd) {
+                btnUp.className = 'py-2 px-3 rounded-xl border text-xs font-semibold transition bg-sky-500/20 border-sky-500 dark:border-sky-400 text-sky-800 dark:text-sky-300';
+                btnDown.className = 'py-2 px-3 rounded-xl border text-xs font-semibold transition bg-slate-100 dark:bg-studio-card border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400';
+            } else {
+                btnDown.className = 'py-2 px-3 rounded-xl border text-xs font-semibold transition bg-sky-500/20 border-sky-500 dark:border-sky-400 text-sky-800 dark:text-sky-300';
+                btnUp.className = 'py-2 px-3 rounded-xl border text-xs font-semibold transition bg-slate-100 dark:bg-studio-card border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400';
+            }
+        }
+
+        function saveTimerConfig() {
+            const mins = Math.max(0, parseInt(document.getElementById('input-target-min').value, 10) || 0);
+            const secs = Math.min(59, Math.max(0, parseInt(document.getElementById('input-target-sec').value, 10) || 0));
+            const total = mins * 60 + secs;
+            state.timer.targetSeconds = total > 0 ? total : 60;
+            saveToStorage();
+            updateTimerUI();
+            closeTimerModal();
+            showToast(`Chronomètre configuré sur ${formatTime(state.timer.targetSeconds)} !`);
+        }
+
+        // =========================================================================
+        // 7. RESET, FULLSCREEN & KEYBOARD SHORTCUTS
+        // =========================================================================
+        function openResetConfirm() {
+            const modal = document.getElementById('reset-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeResetConfirm() {
+            const modal = document.getElementById('reset-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function confirmFullReset() {
+            resetTimer();
+            localStorage.removeItem(STORAGE_KEY);
+            state = {
+                projectName: '',
+                mode: 'empty',
+                htmlContent: '',
+                slides: [],
+                currentSlide: 0,
+                scriptFontSize: 'text-base',
+                timer: { targetSeconds: 300, elapsedSeconds: 0, isCountdown: false }
+            };
+            const iframe = document.getElementById('html-slide-iframe');
+            iframe.srcdoc = '';
+            iframe.dataset.loaded = '';
+            closeResetConfirm();
+            updateTimerUI();
+            renderWorkspace();
+            showToast("Projet réinitialisé.");
+        }
+
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {});
+            } else {
+                document.exitFullscreen().catch(() => {});
+            }
+        }
+
+        // =====================================================================
+        // 8. DEDICATED SLIDE-ONLY PRESENTATION WINDOW (BLOB URL + FALLBACK)
+        // =====================================================================
+        function openPresentationWindow() {
+            if (state.mode === 'empty' || state.slides.length === 0) {
+                showToast("Charge ou crée d'abord un exposé avant de lancer la présentation.");
+                return;
+            }
+
+            const isDark = document.documentElement.classList.contains('dark');
+            const payload = {
+                projectName: state.projectName || 'Présentation',
+                mode: state.mode,
+                htmlContent: state.mode === 'html' ? state.htmlContent : '',
+                slides: state.slides,
+                currentSlide: state.currentSlide,
+                isDark
+            };
+
+            const standaloneHtml = buildStandalonePresentationHtml(payload);
+            const blob = new Blob([standaloneHtml], { type: 'text/html;charset=utf-8' });
+            const blobUrl = URL.createObjectURL(blob);
+
+            const win = window.open(blobUrl, '_blank', 'noopener');
+
+            if (!win) {
+                // Clean popup-blocked fallback modal with direct Blob link
+                const linkEl = document.getElementById('fallback-present-link');
+                linkEl.href = blobUrl;
+                const modal = document.getElementById('popup-fallback-modal');
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+                showToast("Ouverture bloquée : utilise le lien de secours.");
+            } else {
+                showToast("Présentation seule ouverte dans un nouvel onglet (Échap pour fermer).");
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+            }
+        }
+
+        function closePopupFallbackModal() {
+            const modal = document.getElementById('popup-fallback-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        function buildStandalonePresentationHtml(data) {
+            const serializedData = JSON.stringify(data).replace(/</g, '\\u003c');
+            return `<!DOCTYPE html>
+<html lang="fr" class="${data.isDark ? 'dark' : ''}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>${escapeHtml(data.projectName)} — Présentation</title>
+    <script src="https://cdn.tailwindcss.com"><\/script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        };
+    <\/script>
+    <style>
+        body {
+            background-color: #F8FAFC;
+            color: #0F172A;
+        }
+        html.dark body {
+            background-color: #050811;
+            color: #F8FAFC;
+        }
+        .deck-surface {
+            background-color: #FFFFFF;
+            background-image: radial-gradient(circle at 85% 15%, rgba(2, 132, 199, 0.08), transparent 45%);
+        }
+        html.dark .deck-surface {
+            background-color: #0B1120;
+            background-image: radial-gradient(circle at 85% 15%, rgba(56, 189, 248, 0.09), transparent 45%);
+        }
+        @keyframes slideFade {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .slide-enter {
+            animation: slideFade 0.25s ease-out forwards;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen overflow-hidden flex flex-col select-none">
+    <!-- Pure Slide Stage (No teleprompter, no editor, no config) -->
+    <main class="flex-1 flex items-center justify-center p-3 sm:p-8">
+        <div class="w-full max-w-6xl h-full max-h-[820px] deck-surface rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col relative">
+            <iframe id="deck-html-frame" class="hidden w-full h-full border-0 bg-white dark:bg-slate-950" sandbox="allow-scripts allow-same-origin"></iframe>
+            <div id="deck-native-stage" class="flex-1 p-7 sm:p-14 flex flex-col justify-center overflow-y-auto"></div>
+        </div>
+    </main>
+
+    <!-- Minimal Discrete Bottom Controls -->
+    <footer class="px-4 sm:px-8 pb-4 flex items-center justify-between gap-4 max-w-6xl w-full mx-auto">
+        <button id="deck-prev" onclick="prevDeckSlide()" class="px-4 py-2 rounded-xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 disabled:opacity-35 text-xs sm:text-sm font-semibold transition">
+            ← Précédent
+        </button>
+
+        <div class="flex items-center gap-3 font-mono text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+            <span id="deck-counter" class="font-bold text-slate-900 dark:text-white">1 / 1</span>
+            <span class="hidden sm:inline text-slate-400 dark:text-slate-600">•</span>
+            <button onclick="window.close()" class="hidden sm:inline-block hover:text-rose-600 dark:hover:text-rose-400 transition" title="Fermer (Échap)">
+                Échap pour quitter
+            </button>
+        </div>
+
+        <button id="deck-next" onclick="nextDeckSlide()" class="px-4 py-2 rounded-xl bg-sky-600 dark:bg-sky-500 hover:bg-sky-500 dark:hover:bg-sky-400 disabled:opacity-35 text-white dark:text-slate-950 text-xs sm:text-sm font-bold transition shadow-md">
+            Suivant →
+        </button>
+    </footer>
+
+    <script>
+        const deckData = ${serializedData};
+        let idx = Math.min(Math.max(0, deckData.currentSlide || 0), Math.max(0, deckData.slides.length - 1));
+
+        function escapeText(v) {
+            return String(v || '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function renderDeck() {
+            const total = deckData.slides.length;
+            const slide = deckData.slides[idx] || { title: '', bullets: [] };
+            document.getElementById('deck-counter').textContent = \`\${idx + 1} / \${total}\`;
+            document.getElementById('deck-prev').disabled = idx === 0;
+            document.getElementById('deck-next').disabled = idx === total - 1;
+
+            const frame = document.getElementById('deck-html-frame');
+            const stage = document.getElementById('deck-native-stage');
+
+            if (deckData.mode === 'html' && deckData.htmlContent) {
+                frame.classList.remove('hidden');
+                stage.classList.add('hidden');
+                if (!frame.dataset.ready) {
+                    frame.srcdoc = deckData.htmlContent;
+                    frame.dataset.ready = '1';
+                }
+            } else {
+                frame.classList.add('hidden');
+                stage.classList.remove('hidden');
+                const bullets = Array.isArray(slide.bullets) && slide.bullets.length > 0
+                    ? \`<ul class="space-y-4 mt-8 max-w-4xl">\${slide.bullets.map(b => \`
+                        <li class="flex items-start gap-3.5 text-base sm:text-2xl text-slate-700 dark:text-slate-200 leading-relaxed">
+                            <span class="text-sky-600 dark:text-sky-400 font-bold">▸</span>
+                            <span>\${escapeText(b)}</span>
+                        </li>\`).join('')}</ul>\`
+                    : '';
+
+                stage.innerHTML = \`
+                    <div class="slide-enter max-w-5xl">
+                        <div class="font-mono text-xs sm:text-sm uppercase tracking-widest text-sky-600 dark:text-sky-400 mb-3">
+                            \${escapeText(deckData.projectName)} • \${idx + 1} / \${total}
+                        </div>
+                        <h1 class="font-display font-extrabold text-3xl sm:text-5xl lg:text-6xl text-slate-900 dark:text-white leading-tight">
+                            \${escapeText(slide.title || ('Diapositive ' + (idx + 1)))}
+                        </h1>
+                        \${bullets}
+                    </div>\`;
+            }
+        }
+
+        function goDeckSlide(nextIdx) {
+            if (nextIdx < 0 || nextIdx >= deckData.slides.length) return;
+            const delta = nextIdx - idx;
+            idx = nextIdx;
+            renderDeck();
+            if (deckData.mode === 'html' && delta !== 0) {
+                try {
+                    const win = document.getElementById('deck-html-frame').contentWindow;
+                    const key = delta > 0 ? 'ArrowRight' : 'ArrowLeft';
+                    for (let i = 0; i < Math.abs(delta); i++) {
+                        win.document.dispatchEvent(new KeyboardEvent('keydown', { key }));
+                    }
+                } catch (_) {}
+            }
+        }
+
+        function nextDeckSlide() { goDeckSlide(idx + 1); }
+        function prevDeckSlide() { goDeckSlide(idx - 1); }
+
+        document.addEventListener('keydown', e => {
+            if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); nextDeckSlide(); }
+            if (e.key === 'ArrowLeft') { e.preventDefault(); prevDeckSlide(); }
+            if (e.key === 'Escape') { e.preventDefault(); window.close(); }
+        });
+
+        let startX = 0;
+        document.addEventListener('touchstart', e => { startX = e.changedTouches[0].screenX; }, { passive: true });
+        document.addEventListener('touchend', e => {
+            const diff = startX - e.changedTouches[0].screenX;
+            if (Math.abs(diff) > 50) diff > 0 ? nextDeckSlide() : prevDeckSlide();
+        }, { passive: true });
+
+        renderDeck();
+    <\/script>
+</body>
+</html>`;
+        }
+
+        function setupKeyboardShortcuts() {
+            document.addEventListener('keydown', e => {
+                const tag = document.activeElement ? document.activeElement.tagName : '';
+                if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+                if (state.mode === 'empty') return;
+
+                if (e.key === 'ArrowRight') { e.preventDefault(); nextSlide(); }
+                if (e.key === 'ArrowLeft') { e.preventDefault(); prevSlide(); }
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        window.onload = initStudio;
+    </script>
+</body>
+</html>
